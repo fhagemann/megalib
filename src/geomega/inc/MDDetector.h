@@ -174,6 +174,8 @@ class MDDetector
 
   virtual MVector GetStructuralSize() const { return m_StructuralSize; }
 
+  virtual MVector GetStructuralDimension() const { return m_StructuralDimension; }
+
   //! Return true, if the detector has guard ring
   virtual bool HasGuardRing() const { return m_HasGuardRing; }
   //! Return the guard ring detector or a nullptr if we don't have any
