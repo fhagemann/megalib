@@ -987,6 +987,7 @@ bool MSupervisor::Analyze(bool TestRun)
               delete Node;
               M->SetInterrupt(false);
               M->UseMultiThreading(m_UseMultiThreading);
+              M->SetGeometry(m_Geometry);
               Modules[m][0]->ShareQueues(M);
               if (M->Initialize() == false) {
                 delete M;
