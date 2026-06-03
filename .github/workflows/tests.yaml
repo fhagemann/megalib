@@ -1,0 +1,112 @@
+name: MEGAlib unit tests
+
+on:
+  push:
+    branches:
+      - unittests
+    tags: '*'
+  pull_request:
+    branches:
+      - unittests
+  release:
+
+jobs:
+  build:
+    name: Ubuntu
+    runs-on: ubuntu-latest
+
+    env:
+      MEGALIB: ${{ github.workspace }}
+
+      # ── ccache ────────────────────────────────────────────────────────────────
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPRESS: true
+      CCACHE_COMPRESSLEVEL: 6
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NOHASHDIR: true
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 4G
+      CCACHE_SLOPPINESS: file_macro,time_macros,pch_defines
+
+    steps:
+      - name: Checkout MEGAlib
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Conda Environment
+        uses: mamba-org/setup-micromamba@v1
+        with:
+          environment-name: cosi-env
+          channels: conda-forge
+          create-args: >-
+            root=6.32 geant4=11.2 healpix_cxx
+            pkg-config make cmake cxx-compiler ccache
+          cache-environment: true
+          cache-environment-key: micromamba-${{ runner.os }}
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ steps.slug.outputs.branch }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ steps.slug.outputs.branch }}-
+            ccache-${{ runner.os }}-unittests
+            ccache-${{ runner.os }}-
+
+      - name: Cache MEGAlib build
+        id: cache-megalib
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/megalib/lib
+            ${{ github.workspace }}/megalib/bin
+            ${{ github.workspace }}/megalib/include
+            ${{ github.workspace }}/megalib/config
+          key: megalib-${{ runner.os }}
+          restore-keys: |
+            megalib-${{ runner.os }}-
+
+      # ── Build environment ─────────────────────────────────────────────────────
+      - name: Configure build environment
+        shell: micromamba-shell {0}
+        run: |
+          set -euo pipefail
+          {
+            echo "PKG_CONFIG_PATH=$CONDA_PREFIX/lib/pkgconfig:$CONDA_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+            echo "LD_LIBRARY_PATH=${{ github.workspace }}/lib:$MEGALIB/lib:$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
+            echo "LDFLAGS=-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib ${LDFLAGS:-}"
+            echo "CXX=ccache g++"
+            echo "CC=ccache gcc"
+          } >> "$GITHUB_ENV"
+          ccache --show-config
+
+      - name: Build MEGAlib
+        if: steps.cache-megalib.outputs.cache-hit != 'true'
+        shell: micromamba-shell {0}
+        run: |
+          set -euo pipefail
+          cd "$MEGALIB"
+          ./configure
+          make -j2
+
+      - name: Test MEGAlib
+        shell: micromamba-shell {0}
+        run: |
+          set -euo pipefail
+          cd "$MEGALIB"
+          make unittests -j2
+          ${{ github.workspace }}/bin/UTNRunner
+
+      - name: ccache stats
+        if: always()
+        shell: micromamba-shell {0}
+        run: ccache --show-stats || true
+
+      - name: Upload Logs on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-logs
+          path: ${{ github.workspace }}/*.log
